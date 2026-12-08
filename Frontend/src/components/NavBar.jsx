@@ -1,10 +1,11 @@
-import { Link, useNavigate } from 'react-router-dom';
+import { Link, NavLink, useNavigate } from 'react-router-dom';
 import { useAuth } from '../context/AuthContext';
 
 function NavBar() {
   const { customer, token, role, logout } = useAuth();
   const navigate = useNavigate();
   const isAuthenticated = Boolean(token && customer);
+  const displayName = customer?.name || customer?.email || customer;
 
   const handleLogout = () => {
     logout();
@@ -19,35 +20,56 @@ function NavBar() {
         </Link>
       </div>
 
-      <nav className="navbar-links" aria-label="Primary navigation">
-        <Link to="/" className="nav-link">
-          Login
-        </Link>
-        <Link to="/book" className="nav-link">
-          Book Parcel
-        </Link>
-        <Link to="/my-parcels" className="nav-link">
-          My Parcels
-        </Link>
-        <Link to="/agent" className="nav-link">
-          Agent Panel
-        </Link>
-      </nav>
+      {isAuthenticated && (
+        <>
+          <nav className="navbar-links" aria-label="Primary navigation">
+            {role === 'customer' && (
+              <>
+                <NavLink
+                  to="/book"
+                  className={({ isActive }) =>
+                    isActive ? 'nav-link active' : 'nav-link'
+                  }
+                >
+                  Book Parcel
+                </NavLink>
+                <NavLink
+                  to="/my-parcels"
+                  className={({ isActive }) =>
+                    isActive ? 'nav-link active' : 'nav-link'
+                  }
+                >
+                  My Parcels
+                </NavLink>
+              </>
+            )}
 
-      <div className="navbar-user">
-        {isAuthenticated ? (
-          <>
+            {role === 'agent' && (
+              <NavLink
+                to="/agent"
+                className={({ isActive }) =>
+                  isActive ? 'nav-link active' : 'nav-link'
+                }
+              >
+                Agent Panel
+              </NavLink>
+            )}
+          </nav>
+
+          <div className="navbar-user">
             <span className="user-badge">
-              {customer} ({role})
+              {displayName} ({role})
             </span>
-            <button type="button" className="btn btn-outline" onClick={handleLogout}>
+            <button
+              type="button"
+              className="btn btn-nav-logout"
+              onClick={handleLogout}
+            >
               Logout
             </button>
-          </>
-        ) : (
-          <span className="user-guest">Guest</span>
-        )}
-      </div>
+          </div>
+        </>
+      )}
     </header>
   );
 }

@@ -10,7 +10,8 @@ function ProtectedRoute({ children, requiredRole }) {
   }
 
   if (requiredRole && role !== requiredRole) {
-    return <Navigate to="/my-parcels" replace />;
+    const fallbackRoute = role === 'agent' ? '/agent' : '/my-parcels';
+    return <Navigate to={fallbackRoute} replace />;
   }
 
   return children;

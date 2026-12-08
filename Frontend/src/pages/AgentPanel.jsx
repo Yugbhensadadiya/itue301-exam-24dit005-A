@@ -2,13 +2,14 @@ import { useAuth } from '../context/AuthContext';
 
 function AgentPanel() {
   const { customer } = useAuth();
+  const displayName = customer?.name || customer?.email || customer;
 
   return (
     <section className="page-container">
       <div className="card">
         <h1>Agent Panel</h1>
         <p className="page-subtitle">
-          Authorized agent workspace for {customer}.
+          Authorized agent workspace for {displayName}.
         </p>
 
         <div className="agent-info-grid">
