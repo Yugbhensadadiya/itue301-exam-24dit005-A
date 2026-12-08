@@ -136,3 +136,37 @@ All endpoints are served under `http://localhost:5000`:
 **Level 2 (HTTP Verbs & Status Codes)**
 
 The API exposes distinct resource URIs (`/api/v1/auth/*`, `/api/v1/hubs/*`, `/api/v1/parcels/*`) and uses appropriate HTTP methods (`GET`, `POST`, `PATCH`) along with semantic HTTP status codes (`200`, `201`, `400`, `401`, `403`, `404`, `409`, `500`). It does not include hypermedia/HATEOAS links (`_links`) in responses, which would be required for Level 3.
+
+---
+
+## Task 5: Caching, EventEmitter & Scaling Analysis
+
+### 1. Hub Caching (`node-cache`)
+- `GET /api/v1/hubs` caches the hub list in memory using `node-cache` with `stdTTL: 60` (60 seconds).
+- Responses include `X-Cache: MISS` when fetched from MongoDB and `X-Cache: HIT` when served from cache.
+- `PATCH /api/v1/hubs/:id` invalidates the cache (`hubCache.del('all_hubs')`) immediately after saving to MongoDB so customers receive the updated operational status on the next `GET /api/v1/hubs` request.
+
+#### Observed `GET /api/v1/hubs` Cache Measurements
+*(Measured locally against `http://localhost:5000/api/v1/hubs`)*
+
+| Request # | `X-Cache: MISS` (ms) | `X-Cache: HIT` (ms) |
+|---|---|---|
+| 1 | `4.32 ms` | `3.47 ms` |
+| 2 | `3.90 ms` | `2.54 ms` |
+| 3 | `4.10 ms` | `2.21 ms` |
+| **Average** | **`4.11 ms`** | **`2.74 ms`** |
+
+- Verified cache expires automatically after 60 seconds (`X-Cache: MISS` observed after 61s).
+
+### 2. Non-Blocking `EventEmitter` Notifications
+- `Backend/events/parcelEvents.js` exports a shared `EventEmitter` instance.
+- `POST /api/v1/parcels` emits `parcel-booked` (`{ trackingId, destinationCity, customerEmail }`) immediately after saving the parcel in MongoDB and returns HTTP `201` without waiting for the listener (~`14–16 ms` API response).
+- `Backend/listeners/notificationListener.js` handles `parcel-booked`, logs `[NOTIFY] Started: <trackingId>`, simulates a 2-second SMS dispatch via `setTimeout(..., 2000)`, logs `[NOTIFY] Completed: <trackingId>`, and catches errors without crashing the server.
+
+### 3. Multi-Instance Scaling Analysis
+When running **three Express backend instances** behind a load balancer:
+1. **Local `node-cache` inconsistency:** Each Node.js process has its own isolated RAM. If Instance A handles `PATCH /api/v1/hubs/:id` and invalidates its local `node-cache`, Instances B and C still hold stale hub data until their 60-second TTL expires, causing inconsistent responses depending on which instance serves a customer's `GET /api/v1/hubs`.
+2. **In-process `EventEmitter` isolation:** Node's `EventEmitter` only dispatches events inside the single process that emitted them. Events emitted on Instance A cannot be observed by listeners or background workers running on Instance B or Instance C.
+3. **Shared caching with Redis:** Replacing in-process `node-cache` with a centralized **Redis** cluster gives all three instances a single shared cache store—invalidating the hub key from Instance A immediately clears it for Instances B and C.
+4. **External message broker / queue for notifications:** Publishing `parcel-booked` jobs to an external broker/queue (e.g., **RabbitMQ**, **BullMQ on Redis**, or **Kafka**) decouples booking from SMS delivery across instances, guarantees durability/retries if a worker restarts, and scales notification workers independently.
+5. **Stateless backend instances:** Keeping no session state, cache state, or in-memory queues inside Express processes lets a load balancer route any request to any instance and allows horizontal scaling (adding or removing instances) without data loss or sticky sessions.

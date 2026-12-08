@@ -5,12 +5,14 @@ const validateParcel = require('../middleware/validateParcel');
 const {
   bookParcel,
   getMyParcels,
+  getAllParcels,
   cancelParcel,
   updateParcelStatus,
 } = require('../controllers/parcelController');
 
 const router = express.Router();
 
+router.get('/', authGuard, authorize('agent'), getAllParcels);
 router.post('/', authGuard, authorize('customer'), validateParcel, bookParcel);
 router.get('/my', authGuard, authorize('customer'), getMyParcels);
 router.patch('/:id/cancel', authGuard, authorize('customer'), cancelParcel);

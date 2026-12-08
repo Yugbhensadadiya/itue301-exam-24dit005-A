@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useCallback, useEffect, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { useAuth } from '../context/AuthContext';
 
@@ -18,21 +18,41 @@ function BookParcelPage() {
   const { token, logout } = useAuth();
   const navigate = useNavigate();
 
+  const refreshHubs = useCallback(async () => {
+    try {
+      const response = await fetch(`${API_BASE_URL}/api/v1/hubs`);
+      const data = await response.json();
+      if (response.ok && Array.isArray(data.hubs)) {
+        setHubs(data.hubs);
+        setOriginHubId((currentId) => {
+          const currentHub = data.hubs.find((h) => h._id === currentId);
+          if (currentHub && currentHub.isOperational) {
+            return currentId;
+          }
+          const firstOperational = data.hubs.find((h) => h.isOperational);
+          return firstOperational ? firstOperational._id : '';
+        });
+      }
+    } catch {
+      setError((prev) =>
+        prev || 'Unable to load origin hubs. Please refresh the page.'
+      );
+    } finally {
+      setHubsLoading(false);
+    }
+  }, []);
+
   useEffect(() => {
     let isMounted = true;
 
-    const fetchHubs = async () => {
+    const loadInitialHubs = async () => {
       try {
         const response = await fetch(`${API_BASE_URL}/api/v1/hubs`);
         const data = await response.json();
         if (isMounted && response.ok && Array.isArray(data.hubs)) {
           setHubs(data.hubs);
-          const firstOperational = data.hubs.find((hub) => hub.isOperational);
-          if (firstOperational) {
-            setOriginHubId(firstOperational._id);
-          } else if (data.hubs[0]) {
-            setOriginHubId(data.hubs[0]._id);
-          }
+          const firstOperational = data.hubs.find((h) => h.isOperational);
+          setOriginHubId(firstOperational ? firstOperational._id : '');
         }
       } catch {
         if (isMounted) {
@@ -45,11 +65,18 @@ function BookParcelPage() {
       }
     };
 
-    fetchHubs();
+    loadInitialHubs();
+
+    const handleWindowFocus = () => {
+      refreshHubs();
+    };
+    window.addEventListener('focus', handleWindowFocus);
+
     return () => {
       isMounted = false;
+      window.removeEventListener('focus', handleWindowFocus);
     };
-  }, []);
+  }, [refreshHubs]);
 
   const numericWeight = Number(weightKg);
   const hasValidWeight =
@@ -65,7 +92,7 @@ function BookParcelPage() {
     setBookedParcel(null);
 
     if (!originHubId || !destinationCity.trim() || !hasValidWeight) {
-      setError('Please fill all required booking fields.');
+      setError('Please select an operational hub and fill all required fields.');
       return;
     }
 
@@ -96,6 +123,7 @@ function BookParcelPage() {
 
       if (!response.ok) {
         setError(data.message || 'Unable to book parcel. Please try again.');
+        await refreshHubs();
         return;
       }
 
@@ -132,12 +160,21 @@ function BookParcelPage() {
                   {hubsLoading ? 'Loading hubs...' : 'No hubs available'}
                 </option>
               ) : (
-                hubs.map((hub) => (
-                  <option key={hub._id} value={hub._id}>
-                    {hub.name} ({hub.city})
-                    {!hub.isOperational ? ' - Non-Operational' : ''}
-                  </option>
-                ))
+                <>
+                  {!originHubId && (
+                    <option value="">Select an operational hub</option>
+                  )}
+                  {hubs.map((hub) => (
+                    <option
+                      key={hub._id}
+                      value={hub._id}
+                      disabled={!hub.isOperational}
+                    >
+                      {hub.name} ({hub.city}) –{' '}
+                      {hub.isOperational ? 'Operational' : 'Non-Operational'}
+                    </option>
+                  ))}
+                </>
               )}
             </select>
           </div>
@@ -193,7 +230,7 @@ function BookParcelPage() {
           <button
             type="submit"
             className="btn btn-primary"
-            disabled={isBooking || hubsLoading}
+            disabled={isBooking || hubsLoading || !originHubId}
           >
             {isBooking ? 'Booking Parcel...' : 'Book Parcel'}
           </button>

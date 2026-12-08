@@ -2,6 +2,8 @@ const crypto = require('crypto');
 const mongoose = require('mongoose');
 const Hub = require('../models/Hub');
 const Parcel = require('../models/Parcel');
+const Customer = require('../models/Customer');
+const parcelEvents = require('../events/parcelEvents');
 
 const generateTrackingId = () => {
   const randomPart = crypto.randomBytes(4).toString('hex').toUpperCase();
@@ -80,16 +82,17 @@ const bookParcel = async (req, res) => {
 
     const hub = await Hub.findById(originHubId);
     if (!hub) {
-      return res.status(404).json({
+      return res.status(400).json({
         success: false,
-        message: 'Origin hub not found',
+        message: 'Selected origin hub does not exist.',
       });
     }
 
     if (!hub.isOperational) {
       return res.status(400).json({
         success: false,
-        message: 'Selected origin hub is not operational',
+        message:
+          'Selected hub is currently non-operational. Please select another hub.',
       });
     }
 
@@ -109,6 +112,16 @@ const bookParcel = async (req, res) => {
       serviceType,
       charge,
       status: 'booked',
+    });
+
+    const customerDoc = await Customer.findById(req.user.id)
+      .select('email')
+      .lean();
+
+    parcelEvents.emit('parcel-booked', {
+      trackingId: parcel.trackingId,
+      destinationCity: parcel.destinationCity,
+      customerEmail: customerDoc ? customerDoc.email : 'unknown',
     });
 
     return res.status(201).json({
@@ -217,6 +230,32 @@ const VALID_STATUSES = [
   'cancelled',
 ];
 
+const NEXT_STATUS = {
+  booked: 'in-transit',
+  'in-transit': 'out-for-delivery',
+  'out-for-delivery': 'delivered',
+};
+
+const getAllParcels = async (req, res) => {
+  try {
+    const parcels = await Parcel.find({})
+      .sort({ createdAt: -1 })
+      .populate('customerId', 'name email phone')
+      .populate('originHubId', 'name city pincode');
+
+    return res.status(200).json({
+      success: true,
+      parcels,
+    });
+  } catch (error) {
+    console.error('Get all parcels error:', error.message);
+    return res.status(500).json({
+      success: false,
+      message: 'Internal server error',
+    });
+  }
+};
+
 const updateParcelStatus = async (req, res) => {
   try {
     const { id } = req.params;
@@ -244,8 +283,26 @@ const updateParcelStatus = async (req, res) => {
       });
     }
 
+    const expectedNextStatus = NEXT_STATUS[parcel.status];
+    if (!expectedNextStatus) {
+      return res.status(400).json({
+        success: false,
+        message: `Parcel with status '${parcel.status}' cannot be updated further`,
+      });
+    }
+
+    if (status !== expectedNextStatus) {
+      return res.status(400).json({
+        success: false,
+        message: `Invalid status transition: '${parcel.status}' can only move to '${expectedNextStatus}'`,
+      });
+    }
+
     parcel.status = status;
     await parcel.save();
+
+    await parcel.populate('customerId', 'name email phone');
+    await parcel.populate('originHubId', 'name city pincode');
 
     return res.status(200).json({
       success: true,
@@ -265,6 +322,7 @@ module.exports = {
   getHubs,
   bookParcel,
   getMyParcels,
+  getAllParcels,
   cancelParcel,
   updateParcelStatus,
 };

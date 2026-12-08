@@ -4,6 +4,7 @@ const express = require('express');
 const cors = require('cors');
 const connectDB = require('./config/db');
 const requestLogger = require('./middleware/requestLogger');
+const registerNotificationListener = require('./listeners/notificationListener');
 const authRoutes = require('./routes/authRoutes');
 const hubRoutes = require('./routes/hubRoutes');
 const parcelRoutes = require('./routes/parcelRoutes');
@@ -14,8 +15,11 @@ const PORT = process.env.PORT || 5000;
 // 1. Global request logger
 app.use(requestLogger);
 
+// Register event listeners
+registerNotificationListener();
+
 // 2. CORS & JSON body parser
-app.use(cors());
+app.use(cors({ exposedHeaders: ['X-Cache'] }));
 app.use(express.json());
 
 // 3. API routes

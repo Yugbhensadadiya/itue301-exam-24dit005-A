@@ -26,9 +26,11 @@ function MyParcelsPage() {
   useEffect(() => {
     let isMounted = true;
 
-    const fetchMyParcels = async () => {
-      setLoading(true);
-      setError('');
+    const fetchMyParcels = async (showLoader = true) => {
+      if (showLoader) {
+        setLoading(true);
+        setError('');
+      }
 
       try {
         const response = await fetch(`${API_BASE_URL}/api/v1/parcels/my`, {
@@ -46,7 +48,7 @@ function MyParcelsPage() {
         const data = await response.json();
 
         if (!response.ok) {
-          if (isMounted) {
+          if (isMounted && showLoader) {
             setError('Unable to load your parcels. Please try again.');
           }
           return;
@@ -56,19 +58,24 @@ function MyParcelsPage() {
           setParcels(Array.isArray(data.parcels) ? data.parcels : []);
         }
       } catch {
-        if (isMounted) {
+        if (isMounted && showLoader) {
           setError('Unable to load your parcels. Please try again.');
         }
       } finally {
-        if (isMounted) {
+        if (isMounted && showLoader) {
           setLoading(false);
         }
       }
     };
 
-    fetchMyParcels();
+    fetchMyParcels(true);
+    const intervalId = setInterval(() => {
+      fetchMyParcels(false);
+    }, 15000);
+
     return () => {
       isMounted = false;
+      clearInterval(intervalId);
     };
   }, [token, logout, navigate]);
 
